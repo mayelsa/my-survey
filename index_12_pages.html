@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ideas Survey</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6fa;
+      color: #263247;
+      margin: 0;
+      padding: 24px 14px;
+    }
+    main {
+      max-width: 760px;
+      margin: auto;
+      background: white;
+      padding: 28px;
+      border-radius: 14px;
+      box-shadow: 0 3px 18px #00000010;
+    }
+    h1 { font-size: 25px; }
+    h2 { font-size: 20px; }
+    p { line-height: 1.6; }
+    .intro { color: #586579; }
+    .page { display: none; }
+    .page.active { display: block; }
+    .progress {
+      font-size: 13px;
+      color: #748094;
+      margin-bottom: 20px;
+    }
+    .response { margin: 10px 0; }
+    input {
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #cbd3df;
+      border-radius: 7px;
+      font-size: 16px;
+    }
+    .hint { font-size: 13px; color: #748094; }
+    .rank-item {
+      padding: 14px;
+      margin: 8px 0;
+      background: #f2f5fa;
+      border: 1px solid #dce2ec;
+      border-radius: 7px;
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .rank-item.dragging { opacity: .4; }
+    .rank-number { font-weight: bold; color: #526c9d; }
+    .buttons {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 28px;
+    }
+    button {
+      padding: 13px 20px;
+      border: none;
+      border-radius: 7px;
+      background: #425f98;
+      color: white;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .back { background: #778397; }
+    .submit { background: #247b58; }
+    .status { margin-top: 18px; text-align: center; font-weight: bold; }
+    .exit { text-align: center; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ideas Survey</h1>
+    <div id="survey"></div>
+
+    <div class="buttons" id="navigation">
+      <button class="back" id="back" style="display:none">Back</button>
+      <button id="next">Continue</button>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </main>
+
+  <iframe name="submitFrame" id="submitFrame" hidden></iframe>
+
+  <script>
+    const GOOGLE_SCRIPT_URL =
+      "https://script.google.com/macros/s/AKfycbwzQ2vOp9jVLtt6Z4lDPKxi19Dt0uqNIzLGJLECtLuD44AaC5RSdkS73l5NFcE9H8w_/exec";
+
+    const questions = [
+      {
+        title: "Birthday Dinner",
+        prompt: "Imagine it’s your birthday and you get to choose whatever you want to eat for dinner. What would you want to eat for your birthday dinner?"
+      },
+      {
+        title: "Staying Dry in the Rain",
+        prompt: "You're leaving dinner at a restaurant and you notice dark clouds in the sky. You think it might rain later tonight. You reach into your bag, only to realize you've forgotten your umbrella. You need to figure out a way to stay dry on your walk home. What are some ways that you could stay dry without an umbrella?"
+      },
+      {
+        title: "After-Vacation Activities",
+        prompt: "Imagine, you just got back home from the best vacation with your family. Have you taken a vacation before? What was that like? Okay, so imagine you just got back from that vacation and you still have the rest of the weekend to fill. You don’t want to be bored this weekend - what could you do to make yourself happy and not bored?"
+      },
+      {
+        title: "Sunny-Day Activities",
+        prompt: "Imagine it's a sunny weekend, and you're ready for some fun with your friends. The bright sun is calling you to play outside. What games and activities would you like to do with your friends on a sunny day? Take a second to think about it and then let us know ALL the ideas of activities you could do with your friend on a sunny day?"
+      },
+      {
+        title: "Cheering Up a Friend",
+        prompt: "Imagine, you run into your friend and you notice they are quiet and look sad. They tell you that they are having a bad day. What are some things you could do to make them happy?"
+      }];
+
+    const states = questions.map(() => ({
+      responses: [],
+      ranking: []
+    }));
+
+    const survey = document.getElementById("survey");
+    const nextButton = document.getElementById("next");
+    const backButton = document.getElementById("back");
+    const status = document.getElementById("status");
+    const submitFrame = document.getElementById("submitFrame");
+
+    // The survey has 12 pages: introduction, 5 question/ranking pairs, and exit.
+    const pages = [];
+    let pageIndex = 0;
+    let submissionStarted = false;
+    let submissionConfirmed = false;
+
+    function addPage(className, content) {
+      const page = document.createElement("section");
+      page.className = "page" + (className ? " " + className : "");
+      page.innerHTML = content;
+      survey.appendChild(page);
+      pages.push(page);
+      return page;
+    }
+
+    // Page 1: introduction only.
+    addPage("intro-page", `
+      <h2>Introduction</h2>
+      <p class="intro">
+        Before we get started, I just want to thank you again for being here and helping us learn more about how we think,
+        imagine, and choose! I also want you to know that your comfort matters above all else. So, if you feel
+        uncomfortable, want a break, or want to stop, you are welcome to. If you have any questions please email us.
+        Also, this study is a continuation of a developmental study with children, so the questions we ask might seem a
+        little “childish” but we want to keep it as similar as possible to the original study paradigms, so please just
+        answer them as best you can.
+      </p>
+    `);
+
+    questions.forEach((q, index) => {
+      // Question page.
+      const ideaPage = addPage("question-page", `
+        <div class="progress">Question ${index + 1} of ${questions.length}</div>
+        <h2>${q.title}</h2>
+        <p>${q.prompt}</p>
+        <p><strong>Please answer each question by listing as many ideas as you can think of.</strong></p>
+        <div class="responses"></div>
+        <p class="hint">You can enter as many ideas as you would like.</p>
+      `);
+
+      const container = ideaPage.querySelector(".responses");
+
+      function addResponse() {
+        const wrapper = document.createElement("div");
+        wrapper.className = "response";
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.placeholder = "Enter your response...";
+        input.setAttribute("aria-label", `Idea for ${q.title}`);
+
+        wrapper.appendChild(input);
+        container.appendChild(wrapper);
+
+        input.addEventListener("input", () => {
+          const inputs = [...container.querySelectorAll("input")];
+          states[index].responses = inputs
+            .map(el => el.value.trim())
+            .filter(Boolean);
+
+          if (input === inputs[inputs.length - 1] && input.value.trim()) {
+            addResponse();
+          }
+        });
+      }
+
+      addResponse();
+
+      // Corresponding ranking page.
+      const rankPage = addPage("ranking-page", `
+        <div class="progress">Ranking activity ${index + 1} of ${questions.length}</div>
+        <h2>${q.title}</h2>
+        <p><strong>Please rank your answers from the previous question</strong></p>
+        <p class="hint">Drag and drop your answers to arrange them. Your first answer should be your highest preference.</p>
+        <div class="ranking"></div>
+      `);
+
+      const rankingContainer = rankPage.querySelector(".ranking");
+
+      function renderRanking() {
+        const state = states[index];
+        const oldOrder = state.ranking;
+
+        state.ranking = [
+          ...oldOrder.filter(x => state.responses.includes(x)),
+          ...state.responses.filter(x => !oldOrder.includes(x))
+        ];
+
+        rankingContainer.innerHTML = "";
+
+        state.ranking.forEach((answer, position) => {
+          const item = document.createElement("div");
+          item.className = "rank-item";
+          item.draggable = true;
+
+          const number = document.createElement("span");
+          number.className = "rank-number";
+          number.textContent = (position + 1) + ".";
+
+          const label = document.createElement("span");
+          label.textContent = answer;
+
+          const grip = document.createElement("span");
+          grip.textContent = "☰";
+          grip.style.marginLeft = "auto";
+          grip.setAttribute("aria-hidden", "true");
+
+          item.append(number, label, grip);
+
+          item.addEventListener("dragstart", () => item.classList.add("dragging"));
+          item.addEventListener("dragend", () => {
+            item.classList.remove("dragging");
+            saveRanking();
+          });
+          item.addEventListener("dragover", event => {
+            event.preventDefault();
+            const dragging = rankingContainer.querySelector(".dragging");
+            if (!dragging || dragging === item) return;
+
+            const rect = item.getBoundingClientRect();
+            const after = event.clientY > rect.top + rect.height / 2;
+            rankingContainer.insertBefore(dragging, after ? item.nextSibling : item);
+          });
+
+          rankingContainer.appendChild(item);
+        });
+
+        if (!state.responses.length) {
+          rankingContainer.textContent = "No responses were entered for this question.";
+        }
+      }
+
+      function saveRanking() {
+        states[index].ranking = [
+          ...rankingContainer.querySelectorAll(".rank-item span:nth-child(2)")
+        ].map(el => el.textContent);
+        renderRanking();
+      }
+
+      rankPage.renderRanking = renderRanking;
+    });
+
+    // Page 12: exit page.
+    addPage("exit", `
+      <div class="exit">
+        <h2>Thank you!</h2>
+        <p>Your responses have been recorded.</p>
+        <p><strong>Remember to come back for the follow-up survey!</strong></p>
+      </div>
+    `);
+
+    function showPage() {
+      pages.forEach((page, i) => page.classList.toggle("active", i === pageIndex));
+
+      backButton.style.display = pageIndex === 0 || pageIndex === pages.length - 1
+        ? "none" : "inline-block";
+
+      nextButton.style.display = pageIndex === pages.length - 1 ? "none" : "inline-block";
+      nextButton.textContent = "Continue";
+      status.textContent = "";
+
+      // Once on the exit page, navigation is complete.
+      if (pageIndex === pages.length - 1) {
+        document.getElementById("navigation").style.display = "none";
+      } else {
+        document.getElementById("navigation").style.display = "flex";
+      }
+    }
+
+    function submitSurvey() {
+      if (submissionStarted) return;
+
+      if (!GOOGLE_SCRIPT_URL || GOOGLE_SCRIPT_URL.includes("PASTE_YOUR")) {
+        status.textContent = "Please configure your Google Sheets connection.";
+        return;
+      }
+
+      submissionStarted = true;
+
+      const payload = {
+        participantId: "P-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        sections: states.map(state => ({
+          responses: state.responses,
+          ranking: state.ranking
+        }))
+      };
+
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = GOOGLE_SCRIPT_URL;
+      form.target = "submitFrame";
+
+      const field = document.createElement("input");
+      field.type = "hidden";
+      field.name = "payload";
+      field.value = JSON.stringify(payload);
+
+      form.appendChild(field);
+      document.body.appendChild(form);
+
+      nextButton.disabled = true;
+      backButton.disabled = true;
+      status.textContent = "Submitting your survey...";
+
+      form.submit();
+      form.remove();
+
+      // The iframe load event below is used to show the exit page after the
+      // submission response has loaded. Cross-origin restrictions mean the
+      // browser cannot verify what the remote script did with the data.
+      setTimeout(() => {
+        if (!submissionConfirmed) {
+          status.textContent = "Your submission has been sent. Loading the thank-you page...";
+          pageIndex = pages.length - 1;
+          showPage();
+        }
+      }, 1200);
+    }
+
+    submitFrame.addEventListener("load", () => {
+      if (!submissionStarted) return; // Ignore the iframe's initial empty load.
+      submissionConfirmed = true;
+      pageIndex = pages.length - 1;
+      showPage();
+    });
+
+    nextButton.addEventListener("click", () => {
+      // The question pages are at indices 1, 3, 5, 7, and 9.
+      const isIdeaPage = pageIndex >= 1 && pageIndex <= 9 && pageIndex % 2 === 1;
+
+      if (isIdeaPage) {
+        const questionIndex = Math.floor((pageIndex - 1) / 2);
+        if (!states[questionIndex].responses.length) {
+          status.textContent = "Please enter at least one response before continuing.";
+          return;
+        }
+      }
+
+      if (pageIndex < pages.length - 2) {
+        pageIndex++;
+        if (pageIndex >= 2 && pageIndex <= 10 && pageIndex % 2 === 0) {
+          pages[pageIndex].renderRanking();
+        }
+        showPage();
+      } else {
+        // The final ranking page is followed by submission and then the exit page.
+        submitSurvey();
+      }
+    });
+
+    backButton.addEventListener("click", () => {
+      if (pageIndex > 0 && pageIndex < pages.length - 1) {
+        pageIndex--;
+        showPage();
+      }
+    });
+
+    showPage();
+  </script>
+</body>
+</html>
