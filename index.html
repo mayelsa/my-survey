@@ -382,49 +382,100 @@
           container.appendChild(item);
           let dragging = false;
           let moved = false;
+          let startY = 0;
+
           grip.addEventListener("pointerdown", event => {
-            if (event.pointerType === "mouse" && event.button !== 0) return;
+            if (event.pointerType === "mouse" && event.button !== 0) {
+              return;
+            }
+
             event.preventDefault();
+
             dragging = true;
             moved = false;
+            startY = event.clientY;
+
             item.classList.add("dragging");
-            grip.setPointerCapture(event.pointerId);
+
+            try {
+              grip.setPointerCapture(event.pointerId);
+            } catch (error) {
+              // Pointer capture is not supported in every browser.
+            }
           });
+
           grip.addEventListener("pointermove", event => {
             if (!dragging) return;
-            if (Math.abs(event.movementY) > 1) moved = true;
+
+            event.preventDefault();
+
+            if (Math.abs(event.clientY - startY) > 6) {
+              moved = true;
+            }
+
             if (!moved) return;
-            const target = document
-              .elementFromPoint(event.clientX, event.clientY)
-              ?.closest(".rank-item");
-            if (!target || target === item ||
-              target.parentElement !== container) return;
-            const box = target.getBoundingClientRect();
-            const after = event.clientY > box.top + box.height / 2;
-            container.insertBefore(
-              item,
-              after ? target.nextSibling : target
+
+            const elementUnderPointer = document.elementFromPoint(
+              event.clientX,
+              event.clientY
             );
-            updateNumbers();
+
+            const targetItem = elementUnderPointer?.closest(".rank-item");
+
+            if (
+              !targetItem ||
+              targetItem === item ||
+              targetItem.parentElement !== container
+            ) {
+              return;
+            }
+
+            const targetBox = targetItem.getBoundingClientRect();
+            const pointerIsAfterMiddle =
+              event.clientY > targetBox.top + targetBox.height / 2;
+
+            const newPosition = pointerIsAfterMiddle
+              ? targetItem.nextSibling
+              : targetItem;
+
+            if (newPosition !== item) {
+              container.insertBefore(item, newPosition);
+              updateNumbers();
+            }
           });
-          function finishDrag() {
+
+          function finishDrag(event) {
             if (!dragging) return;
+
             dragging = false;
             item.classList.remove("dragging");
-            if (moved) saveRanking();
+
+            try {
+              grip.releasePointerCapture(event.pointerId);
+            } catch (error) {
+              // Pointer capture may already have been released.
+            }
+
+            if (moved) {
+              saveRanking();
+            }
           }
+
           grip.addEventListener("pointerup", finishDrag);
           grip.addEventListener("pointercancel", finishDrag);
+
           grip.addEventListener("keydown", event => {
             if (event.key === "ArrowUp") {
               event.preventDefault();
               moveItem(item, -1);
             }
+
             if (event.key === "ArrowDown") {
               event.preventDefault();
               moveItem(item, 1);
             }
           });
+
         });
         if (!state.responses.length) {
           container.textContent =
