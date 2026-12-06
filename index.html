@@ -1,11 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ideas Survey</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: Arial, sans-serif;
       background: #f4f6fa;
@@ -13,6 +17,7 @@
       margin: 0;
       padding: 24px 14px;
     }
+
     main {
       max-width: 760px;
       margin: auto;
@@ -21,18 +26,41 @@
       border-radius: 14px;
       box-shadow: 0 3px 18px #00000010;
     }
-    h1 { font-size: 25px; }
-    h2 { font-size: 20px; }
-    p { line-height: 1.6; }
-    .intro { color: #586579; }
-    .page { display: none; }
-    .page.active { display: block; }
+
+    h1 {
+      font-size: 25px;
+    }
+
+    h2 {
+      font-size: 20px;
+    }
+
+    p {
+      line-height: 1.6;
+    }
+
+    .intro {
+      color: #586579;
+    }
+
+    .page {
+      display: none;
+    }
+
+    .page.active {
+      display: block;
+    }
+
     .progress {
       font-size: 13px;
       color: #748094;
       margin-bottom: 20px;
     }
-    .response { margin: 10px 0; }
+
+    .response {
+      margin: 10px 0;
+    }
+
     input {
       width: 100%;
       padding: 13px;
@@ -40,7 +68,12 @@
       border-radius: 7px;
       font-size: 16px;
     }
-    .hint { font-size: 13px; color: #748094; }
+
+    .hint {
+      font-size: 13px;
+      color: #748094;
+    }
+
     .rank-item {
       touch-action: none;
       user-select: none;
@@ -55,14 +88,23 @@
       align-items: center;
       gap: 12px;
     }
-    .rank-item.dragging { opacity: .4; }
-    .rank-number { font-weight: bold; color: #526c9d; }
+
+    .rank-item.dragging {
+      opacity: .4;
+    }
+
+    .rank-number {
+      font-weight: bold;
+      color: #526c9d;
+    }
+
     .buttons {
       display: flex;
       justify-content: space-between;
       gap: 12px;
       margin-top: 28px;
     }
+
     button {
       padding: 13px 20px;
       border: none;
@@ -72,14 +114,33 @@
       font-size: 15px;
       cursor: pointer;
     }
-    button:disabled { opacity: .5; cursor: not-allowed; }
-    .back { background: #778397; }
-    .submit { background: #247b58; }
-    .status { margin-top: 18px; text-align: center; font-weight: bold; }
-    .exit { text-align: center; padding: 12px 0; }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .back {
+      background: #778397;
+    }
+
+    .submit {
+      background: #247b58;
+    }
+
+    .status {
+      margin-top: 18px;
+      text-align: center;
+      font-weight: bold;
+    }
+
+    .exit {
+      text-align: center;
+      padding: 12px 0;
+    }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/drag-drop-touch@1.3.1/DragDropTouch.min.js"></script>
 </head>
+
 <body>
   <main>
     <h1>Ideas Survey</h1>
@@ -219,69 +280,49 @@
         ];
 
         rankingContainer.innerHTML = "";
+        let draggedIndex = null;
 
-        state.ranking.forEach((answer, position) => {
+        state.ranking.forEach((text, idx) => {
           const item = document.createElement("div");
           item.className = "rank-item";
-          // Use Pointer Events so reordering works with a mouse, stylus, or finger.
-          // Native HTML5 draggable behavior is inconsistent on touchscreens.
-          item.draggable = false;
+          item.draggable = true; // Required for both desktop and DragDropTouch
 
-          const number = document.createElement("span");
-          number.className = "rank-number";
-          number.textContent = (position + 1) + ".";
+          item.innerHTML = `
+      <span class="rank-number">${idx + 1}.</span>
+      <span>${text}</span>
+    `;
 
-          const label = document.createElement("span");
-          label.textContent = answer;
-
-          const grip = document.createElement("span");
-          grip.textContent = "☰";
-          grip.style.marginLeft = "auto";
-          grip.setAttribute("aria-hidden", "true");
-
-          item.append(number, label, grip);
-
-          let pointerIsDown = false;
-
-          item.addEventListener("pointerdown", event => {
-            if (event.pointerType === "mouse" && event.button !== 0) return;
-            pointerIsDown = true;
+          item.addEventListener("dragstart", (e) => {
+            draggedIndex = idx;
             item.classList.add("dragging");
-            item.setPointerCapture(event.pointerId);
-            event.preventDefault();
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", String(idx));
+            }
           });
 
-          item.addEventListener("pointermove", event => {
-            if (!pointerIsDown) return;
-
-            const target = document.elementFromPoint(event.clientX, event.clientY)
-              ?.closest(".rank-item");
-
-            if (!target || target === item || target.parentElement !== rankingContainer) return;
-
-            const rect = target.getBoundingClientRect();
-            const insertAfter = event.clientY > rect.top + rect.height / 2;
-            rankingContainer.insertBefore(item, insertAfter ? target.nextSibling : target);
+          item.addEventListener("dragover", (e) => {
+            e.preventDefault(); // Required for drop to fire
           });
 
-          function finishPointerReorder() {
-            if (!pointerIsDown) return;
-            pointerIsDown = false;
+          item.addEventListener("drop", (e) => {
+            e.preventDefault();
+            if (draggedIndex === null || draggedIndex === idx) return;
+
+            const movedItem = state.ranking.splice(draggedIndex, 1)[0];
+            state.ranking.splice(idx, 0, movedItem);
+            renderRanking(); // Re-renders list and updates rank numbers
+          });
+
+          item.addEventListener("dragend", () => {
             item.classList.remove("dragging");
-            saveRanking();
-          }
-
-          item.addEventListener("pointerup", finishPointerReorder);
-          item.addEventListener("pointercancel", finishPointerReorder);
-          item.addEventListener("lostpointercapture", finishPointerReorder);
+            draggedIndex = null;
+          });
 
           rankingContainer.appendChild(item);
         });
-
-        if (!state.responses.length) {
-          rankingContainer.textContent = "No responses were entered for this question.";
-        }
       }
+
 
       function saveRanking() {
         states[index].ranking = [
@@ -411,4 +452,5 @@
     showPage();
   </script>
 </body>
+
 </html>
