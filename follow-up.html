@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Follow-Up Survey</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6fa;
+            color: #263247;
+            margin: 0;
+            padding: 24px 14px;
+        }
+
+        main {
+            max-width: 760px;
+            margin: auto;
+            background: white;
+            padding: 28px;
+            border-radius: 14px;
+            box-shadow: 0 3px 18px #00000010;
+        }
+
+        input,
+        button {
+            font-size: 16px;
+            padding: 12px;
+            border-radius: 7px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            border: 1px solid #cbd3df;
+        }
+
+        button {
+            border: 0;
+            background: #425f98;
+            color: white;
+            cursor: pointer;
+            margin-top: 14px;
+        }
+
+        .response {
+            margin: 24px 0;
+            padding: 16px;
+            background: #f2f5fa;
+            border-radius: 8px;
+        }
+
+        .response-text {
+            font-weight: bold;
+            margin-bottom: 18px;
+        }
+
+        .scale {
+            width: 100%;
+        }
+
+        .labels {
+            display: flex;
+            justify-content: space-between;
+            color: #586579;
+            font-size: 13px;
+        }
+
+        #survey,
+        #complete {
+            display: none;
+        }
+
+        .status {
+            margin-top: 16px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Follow-Up Survey</h1>
+        <section id="lookup">
+            <p>Please enter your participant ID.</p>
+            <input id="participantId" type="text" autocomplete="off">
+            <button id="find">Find my responses</button>
+        </section>
+        <section id="survey">
+            <p><strong>Rate this likelihood:</strong></p>
+            <div id="ratings"></div>
+            <button id="submit">Submit ratings</button>
+        </section>
+        <section id="complete">
+            <h2>Thank you!</h2>
+            <p>Your follow-up responses have been recorded.</p>
+        </section>
+        <div class="status" id="status"></div>
+    </main>
+    <script>
+        const GOOGLE_SCRIPT_URL =
+            "https://script.google.com/macros/s/AKfycbwzQ2vOp9jVLtt6Z4lDPKxi19Dt0uqNIzLGJLECtLuD44AaC5RSdkS73l5NFcE9H8w_/exec";
+        let participantId = "";
+        let responseItems = [];
+        const status = document.getElementById("status");
+        document.getElementById("find").addEventListener("click", async () => {
+            participantId =
+                document.getElementById("participantId").value.trim();
+            if (!participantId) {
+                status.textContent = "Please enter your participant ID.";
+                return;
+            }
+            status.textContent = "Finding your responses...";
+            try {
+                const url =
+                    GOOGLE_SCRIPT_URL +
+                    "?action=lookup&participantId=" +
+                    encodeURIComponent(participantId);
+                const result = await fetch(url);
+                const data = await result.json();
+                if (!data.success || !data.responses?.length) {
+                    status.textContent =
+                        "No responses were found for that participant ID.";
+                    return;
+                }
+                responseItems = data.responses;
+                renderRatings();
+                document.getElementById("lookup").style.display = "none";
+                document.getElementById("survey").style.display = "block";
+                status.textContent = "";
+            } catch (error) {
+                status.textContent =
+                    "The responses could not be loaded. Please try again.";
+            }
+        });
+        function renderRatings() {
+            const ratings = document.getElementById("ratings");
+            ratings.innerHTML = "";
+            responseItems.forEach((response, index) => {
+                const wrapper = document.createElement("div");
+                wrapper.className = "response";
+                wrapper.innerHTML = `
+          <div class="response-text"></div>
+          <strong>Rate this likelihood:</strong>
+          <input class="scale" type="range" min="0" max="100" value="50"
+            data-index="${index}">
+          <div class="labels">
+            <span>Very unlikely</span>
+            <span>Very likely</span>
+          </div>
+        `;
+                wrapper.querySelector(".response-text").textContent = response;
+                ratings.appendChild(wrapper);
+            });
+        }
+        document.getElementById("submit").addEventListener("click", async () => {
+            const sliders = [...document.querySelectorAll(".scale")];
+            const ratings = sliders.map(slider => ({
+                response: responseItems[Number(slider.dataset.index)],
+                rating: Number(slider.value)
+            }));
+            status.textContent = "Submitting your ratings...";
+            try {
+                const result = await fetch(GOOGLE_SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "followUp",
+                        participantId,
+                        ratings
+                    })
+                });
+                const data = await result.json();
+                if (!data.success) throw new Error();
+                document.getElementById("survey").style.display = "none";
+                document.getElementById("complete").style.display = "block";
+                status.textContent = "";
+            } catch (error) {
+                status.textContent =
+                    "Your ratings could not be submitted. Please try again.";
+            }
+        });
+    </script>
+</body>
+
+</html>
