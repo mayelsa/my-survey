@@ -6,6 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Follow-Up Survey</title>
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             font-family: Arial, sans-serif;
             background: #f4f6fa;
@@ -23,24 +27,53 @@
             box-shadow: 0 3px 18px #00000010;
         }
 
-        input,
-        button {
-            font-size: 16px;
-            padding: 12px;
-            border-radius: 7px;
+        h1 {
+            font-size: 25px;
+        }
+
+        h2 {
+            font-size: 20px;
+        }
+
+        p {
+            line-height: 1.6;
         }
 
         input[type="text"] {
             width: 100%;
+            padding: 13px;
             border: 1px solid #cbd3df;
+            border-radius: 7px;
+            font-size: 16px;
         }
 
         button {
-            border: 0;
+            padding: 13px 20px;
+            border: none;
+            border-radius: 7px;
             background: #425f98;
             color: white;
+            font-size: 15px;
             cursor: pointer;
-            margin-top: 14px;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        .progress,
+        .hint {
+            color: #748094;
+            font-size: 13px;
         }
 
         .response {
@@ -53,10 +86,12 @@
         .response-text {
             font-weight: bold;
             margin-bottom: 18px;
+            line-height: 1.5;
         }
 
         .scale {
             width: 100%;
+            accent-color: #425f98;
         }
 
         .labels {
@@ -66,14 +101,26 @@
             font-size: 13px;
         }
 
-        #survey,
-        #complete {
-            display: none;
+        .buttons {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            margin-top: 28px;
+        }
+
+        .back {
+            background: #778397;
         }
 
         .status {
-            margin-top: 16px;
+            margin-top: 18px;
+            text-align: center;
             font-weight: bold;
+        }
+
+        .exit {
+            text-align: center;
+            padding: 12px 0;
         }
     </style>
 </head>
@@ -83,26 +130,55 @@
         <h1>Follow-Up Survey</h1>
         <section id="lookup">
             <p>Please enter your participant ID.</p>
-            <input id="participantId" type="text" autocomplete="off">
+            <input id="participantId" type="text" autocomplete="off" aria-label="Participant ID">
             <button id="find">Find my responses</button>
         </section>
-        <section id="survey">
-            <p><strong>Rate this likelihood:</strong></p>
-            <div id="ratings"></div>
-            <button id="submit">Submit ratings</button>
-        </section>
-        <section id="complete">
-            <h2>Thank you!</h2>
-            <p>Your follow-up responses have been recorded.</p>
-        </section>
-        <div class="status" id="status"></div>
+        <div id="survey"></div>
+        <div class="buttons" id="navigation" style="display: none;">
+            <button class="back" id="back">Back</button>
+            <button id="next">Continue</button>
+        </div>
+        <div class="status" id="status" role="status" aria-live="polite"></div>
     </main>
     <script>
         const GOOGLE_SCRIPT_URL =
             "https://script.google.com/macros/s/AKfycbxGzDM0lK5pJPk76Jpr7zzljD-noBSm8MTP4ClGKsNqz2mwZ56r0hZNrl_7uSWtZd1F/exec";
-        let participantId = "";
-        let responseItems = [];
+        const questions = [
+            {
+                title: "Birthday Dinner",
+                prompt: "Imagine it’s your birthday and you get to choose whatever you want to eat for dinner. What would you want to eat for your birthday dinner?"
+            },
+            {
+                title: "Staying Dry in the Rain",
+                prompt: "You're leaving dinner at a restaurant and you notice dark clouds in the sky. You think it might rain later tonight. You reach into your bag, only to realize you've forgotten your umbrella. You need to figure out a way to stay dry on your walk home. What are some ways that you could stay dry without an umbrella?"
+            },
+            {
+                title: "After-Vacation Activities",
+                prompt: "Imagine, you just got back home from the best vacation with your family. Have you taken a vacation before? What was that like? Okay, so imagine you just got back from that vacation and you still have the rest of the weekend to fill. You don’t want to be bored this weekend - what could you do to make yourself happy and not bored?"
+            },
+            {
+                title: "Sunny-Day Activities",
+                prompt: "Imagine it's a sunny weekend, and you're ready for some fun with your friends. The bright sun is calling you to play outside. What games and activities would you like to do with your friends on a sunny day? Take a second to think about it and then let us know ALL the ideas of activities you could do with your friend on a sunny day?"
+            },
+            {
+                title: "Cheering Up a Friend",
+                prompt: "Imagine, you run into your friend and you notice they are quiet and look sad. They tell you that they are having a bad day. What are some things you could do to make them happy?"
+            }
+        ];
+        const survey = document.getElementById("survey");
         const status = document.getElementById("status");
+        const pages = [];
+        let participantId = "";
+        let sections = [];
+        let pageIndex = 0;
+        function addPage(content) {
+            const page = document.createElement("section");
+            page.className = "page";
+            page.innerHTML = content;
+            survey.appendChild(page);
+            pages.push(page);
+            return page;
+        }
         document.getElementById("find").addEventListener("click", async () => {
             participantId =
                 document.getElementById("participantId").value.trim();
@@ -118,47 +194,102 @@
                     encodeURIComponent(participantId);
                 const result = await fetch(url);
                 const data = await result.json();
-                if (!data.success || !data.responses?.length) {
-                    status.textContent =
-                        "No responses were found for that participant ID.";
-                    return;
+                if (!data.success || !data.sections?.length) {
+                    throw new Error("No responses found.");
                 }
-                responseItems = data.responses;
-                renderRatings();
+                sections = data.sections;
+                createQuestionPages();
                 document.getElementById("lookup").style.display = "none";
-                document.getElementById("survey").style.display = "block";
+                document.getElementById("navigation").style.display = "flex";
+                showPage();
                 status.textContent = "";
             } catch (error) {
                 status.textContent =
-                    "The responses could not be loaded. Please try again.";
+                    "No responses were found for that participant ID.";
             }
         });
-        function renderRatings() {
-            const ratings = document.getElementById("ratings");
-            ratings.innerHTML = "";
-            responseItems.forEach((response, index) => {
-                const wrapper = document.createElement("div");
-                wrapper.className = "response";
-                wrapper.innerHTML = `
-          <div class="response-text"></div>
-          <strong>Rate this likelihood:</strong>
-          <input class="scale" type="range" min="0" max="100" value="50"
-            data-index="${index}">
-          <div class="labels">
-            <span>Very unlikely</span>
-            <span>Very likely</span>
+        function createQuestionPages() {
+            survey.innerHTML = "";
+            questions.forEach((question, index) => {
+                const page = addPage(`
+          <div class="progress">
+            Question ${index + 1} of ${questions.length}
           </div>
-        `;
-                wrapper.querySelector(".response-text").textContent = response;
-                ratings.appendChild(wrapper);
+          <h2>${question.title}</h2>
+          <p>${question.prompt}</p>
+          <p class="hint">
+            Rate the likelihood of each response below.
+          </p>
+          <div class="ratings"></div>
+        `);
+                const ratings = page.querySelector(".ratings");
+                const responses = sections[index]?.responses || [];
+                responses.forEach((response, responseIndex) => {
+                    const wrapper = document.createElement("div");
+                    wrapper.className = "response";
+                    wrapper.dataset.responseIndex = responseIndex;
+                    const responseText = document.createElement("div");
+                    responseText.className = "response-text";
+                    responseText.textContent = response;
+                    wrapper.appendChild(responseText);
+                    ratings.appendChild(wrapper);
+                });
             });
         }
-        document.getElementById("submit").addEventListener("click", async () => {
-            const sliders = [...document.querySelectorAll(".scale")];
-            const ratings = sliders.map(slider => ({
-                response: responseItems[Number(slider.dataset.index)],
-                rating: Number(slider.value)
-            }));
+
+        function showPage() {
+            pages.forEach((page, index) => {
+                page.classList.toggle("active", index === pageIndex);
+            });
+            document.getElementById("back").style.display =
+                pageIndex === 0 ? "none" : "inline-block";
+            document.getElementById("next").textContent =
+                pageIndex === pages.length - 1 ? "Submit ratings" : "Continue";
+        }
+        function addRatingControls() {
+            pages.forEach(page => {
+                const responseElements =
+                    page.querySelectorAll(".response");
+                responseElements.forEach(responseElement => {
+                    if (responseElement.querySelector(".scale")) return;
+                    const heading = document.createElement("p");
+                    heading.innerHTML = "<strong>Rate this likelihood:</strong>";
+                    const slider = document.createElement("input");
+                    slider.className = "scale";
+                    slider.type = "range";
+                    slider.min = "0";
+                    slider.max = "100";
+                    slider.value = "50";
+                    const labels = document.createElement("div");
+                    labels.className = "labels";
+                    labels.innerHTML = `
+            <span>Very unlikely</span>
+            <span>Very likely</span>
+          `;
+                    responseElement.append(heading, slider, labels);
+                });
+            });
+        }
+        function collectRatings() {
+            const ratings = [];
+            pages.forEach((page, questionIndex) => {
+                const responseElements =
+                    page.querySelectorAll(".response");
+                responseElements.forEach(responseElement => {
+                    const slider = responseElement.querySelector(".scale");
+                    ratings.push({
+                        questionIndex: questionIndex,
+                        response: responseElement
+                            .querySelector(".response-text")
+                            .textContent,
+                        rating: Number(slider.value)
+                    });
+                });
+            });
+            return ratings;
+        }
+        async function submitRatings() {
+            const ratings = collectRatings();
             status.textContent = "Submitting your ratings...";
             try {
                 const formData = new URLSearchParams();
@@ -178,15 +309,40 @@
                 if (!data.success) {
                     throw new Error(data.error || "Submission failed.");
                 }
-                document.getElementById("survey").style.display = "none";
-                document.getElementById("complete").style.display = "block";
+                survey.innerHTML = `
+          <section class="page active">
+            <div class="exit">
+              <h2>Thank you!</h2>
+              <p>Your follow-up responses have been recorded.</p>
+            </div>
+          </section>
+        `;
+                document.getElementById("navigation").style.display = "none";
                 status.textContent = "";
             } catch (error) {
                 status.textContent =
                     "Your ratings could not be submitted. Please try again.";
             }
-
+        }
+        document.getElementById("back").addEventListener("click", () => {
+            if (pageIndex > 0) {
+                pageIndex--;
+                showPage();
+            }
         });
+        document.getElementById("next").addEventListener("click", () => {
+            if (pageIndex < pages.length - 1) {
+                pageIndex++;
+                showPage();
+            } else {
+                submitRatings();
+            }
+        });
+        const originalCreateQuestionPages = createQuestionPages;
+        createQuestionPages = function () {
+            originalCreateQuestionPages();
+            addRatingControls();
+        };
     </script>
 </body>
 
