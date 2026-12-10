@@ -99,7 +99,7 @@
     </main>
     <script>
         const GOOGLE_SCRIPT_URL =
-            "https://script.google.com/macros/s/AKfycbwzQ2vOp9jVLtt6Z4lDPKxi19Dt0uqNIzLGJLECtLuD44AaC5RSdkS73l5NFcE9H8w_/exec";
+            "https://script.google.com/macros/s/AKfycbxGzDM0lK5pJPk76Jpr7zzljD-noBSm8MTP4ClGKsNqz2mwZ56r0hZNrl_7uSWtZd1F/exec";
         let participantId = "";
         let responseItems = [];
         const status = document.getElementById("status");
@@ -161,16 +161,23 @@
             }));
             status.textContent = "Submitting your ratings...";
             try {
+                const formData = new URLSearchParams();
+                formData.append(
+                    "payload",
+                    JSON.stringify({
+                        action: "followUp",
+                        participantId: participantId,
+                        ratings: ratings
+                    })
+                );
                 const result = await fetch(GOOGLE_SCRIPT_URL, {
                     method: "POST",
-                    body: JSON.stringify({
-                        action: "followUp",
-                        participantId,
-                        ratings
-                    })
+                    body: formData
                 });
                 const data = await result.json();
-                if (!data.success) throw new Error();
+                if (!data.success) {
+                    throw new Error(data.error || "Submission failed.");
+                }
                 document.getElementById("survey").style.display = "none";
                 document.getElementById("complete").style.display = "block";
                 status.textContent = "";
@@ -178,6 +185,7 @@
                 status.textContent =
                     "Your ratings could not be submitted. Please try again.";
             }
+
         });
     </script>
 </body>
