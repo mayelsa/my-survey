@@ -194,7 +194,6 @@
 <h2>${question.title}</h2>
 <p>${question.prompt}</p>
 <p class="hint"><strong>Rate the likelihood of each response to the following question.</strong></p>
-<p>Rate this likelihood:</p>
 <div class="responses"></div>`;
                 const responseBox = page.querySelector(".responses");
                 const responses = sections[index]?.responses || [];
@@ -202,7 +201,7 @@
                     const item = document.createElement("div");
                     item.className = "response";
                     item.innerHTML = `
-
+<p>Rate this likelihood:</p>
 <div class="response-text"></div>
 <input class="scale" type="range" min="0" max="100" value="50">
 <div class="labels"><span>Very unlikely</span><span>Very likely</span></div>`;
